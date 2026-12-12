@@ -17,3 +17,9 @@ ENV/
 
 # macOS specific files
 .DS_Store
+# Cloud build/runtime
+dist/
+cloud/assets.js
+.sites-runtime/
+.wrangler/
+node_modules/

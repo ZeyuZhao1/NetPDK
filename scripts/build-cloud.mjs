@@ -1,0 +1,37 @@
+import { readFile, writeFile, mkdir, cp } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const read = (path) => readFile(resolve(root, path), 'utf8');
+const html = (await read('templates/index.html'))
+  .replace(/<body[^>]*>/, '<body data-cloud="true">')
+  .replace('https://cdn.socket.io/4.5.2/socket.io.min.js', '/static/js/cloud-transport.js');
+const assets = { '/': { body: html, type: 'text/html; charset=utf-8' } };
+for (const [path, type] of [
+  ['static/css/style.css', 'text/css'],
+  ['static/js/rules.js', 'text/javascript'],
+  ['static/js/main.js', 'text/javascript'],
+  ['static/js/cloud-transport.js', 'text/javascript'],
+])
+  assets['/' + path] = { body: await read(path), type: type + '; charset=utf-8' };
+const assetSource = 'export const assets = ' + JSON.stringify(assets) + ';\n';
+await writeFile(resolve(root, 'cloud/assets.js'), assetSource);
+await mkdir(resolve(root, 'dist/server'), { recursive: true });
+await mkdir(resolve(root, 'dist/.openai'), { recursive: true });
+const source =
+  (await read('static/js/rules.js')) +
+  '\n' +
+  (await read('cloud/game.js')).replace(/^(import |export \{).*;\n/gm, '') +
+  '\n' +
+  assetSource +
+  '\n' +
+  (await read('cloud/worker.js')).replace(/^import .*;\n/gm, '');
+await writeFile(resolve(root, 'dist/server/index.js'), source);
+await cp(resolve(root, '.openai/hosting.json'), resolve(root, 'dist/.openai/hosting.json'));
+await cp(resolve(root, 'drizzle'), resolve(root, 'dist/.openai/drizzle'), { recursive: true });
+const built = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+if (typeof built.default.fetch !== 'function') throw new Error('Invalid Worker');
+const response = await built.default.fetch(new Request('https://test.local/'), {});
+if (response.status !== 200 || !(await response.text()).includes('data-cloud="true"'))
+  throw new Error('Invalid page');
+console.log('Built and validated Sites Worker artifact in dist/');
