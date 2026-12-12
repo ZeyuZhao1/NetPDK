@@ -119,7 +119,7 @@
                     room = (data.room || '').trim().toUpperCase();
                     // Validate and take a seat in one request; no unused seat is
                     // reserved when joining fails. Older servers remain supported.
-                    const result = await request('/api/rooms', 'POST', {room:room || undefined, name:data.name}, false);
+                    const result = await request('/api/rooms', 'POST', {room:room || undefined, name:data.name,mode:data.mode}, false);
                     room = result.room; token = result.token;
                     saveToken(room, token);
                     const invite = new URL(location.href); invite.searchParams.set('room', room);

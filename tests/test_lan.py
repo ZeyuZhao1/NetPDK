@@ -86,3 +86,30 @@ class LanTests(unittest.TestCase):
             if not game.game_started:
                 return
         self.fail('game stalled')
+
+    @unittest.skipUnless(app.NODE, 'Team rules require Node.js')
+    def test_new_modes_share_the_table_engine(self):
+        with patch.object(app.socketio, 'start_background_task') as task, patch.object(app.socketio, 'sleep'):
+            for mode, capacity in [('ddz', 3), ('gd', 4)]:
+                self.host.emit('update_room_settings', {'mode': mode})
+                self.host.emit('fill_bots')
+                self.assertEqual(len(app.game.players), capacity)
+                self.host.emit('start_game')
+                self.assertTrue(app.game.game_started)
+                if mode == 'ddz':
+                    self.assertEqual(app.game.get_game_state(app.host_sid)['round']['bottom'], [])
+                for _ in range(8):
+                    sid = app.game.current_turn_sid
+                    if app.game.players[sid]['is_bot']:
+                        handler, target, rev = task.call_args.args
+                        handler(target, rev)
+                        continue
+                    human = self.host if sid == app.host_sid else self.guest
+                    human.emit('request_hint')
+                    msg = human.get_received()[-1]
+                    self.assertEqual(msg['name'], 'hint')
+                    hint = msg['args'][0]
+                    human.emit('bid' if 'bid' in hint else 'play_cards' if hint['cards'] else 'pass_turn', hint)
+                self.assertTrue(app.game.round['seen'])
+                self.guest.disconnect()
+                self.guest = self.client('B')

@@ -1320,3 +1320,228 @@ body.in-game .site-header {
     margin-top: 4px;
   }
 }
+
+/* Ruleset picker and table context */
+#modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 auto 24px;
+}
+#modes button {
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  background: var(--surface);
+  color: var(--pine);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 22px;
+}
+#modes button:disabled {
+  opacity: 1;
+}
+#modes button[aria-pressed='true'] {
+  color: white;
+  background: var(--pine);
+  border-color: var(--pine);
+  box-shadow: inset 0 -3px var(--gold);
+}
+#modes button:not(:disabled):hover {
+  border-color: var(--gold);
+}
+#modes i {
+  font: normal 35px Georgia;
+  align-self: center;
+  grid-row: span 2;
+}
+#modes [data-mode='gd'] i,
+#modes [data-mode='ddz'] i {
+  color: #b43c43;
+}
+#modes [aria-pressed='true'] i {
+  color: var(--gold);
+}
+#modes strong {
+  font-size: 18px;
+}
+#modes small {
+  font-size: 13px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+#variant-settings {
+  margin: 22px 0 12px;
+  line-height: 1.65;
+}
+#variant-settings p {
+  margin: 6px 0 15px;
+  color: #53655e;
+}
+#variant-settings h3 {
+  font-size: 18px;
+  color: var(--pine);
+}
+#round-info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-bottom: 14px;
+  line-height: 1.5;
+  font-size: 14px;
+}
+#round-role,
+.role-tag {
+  color: #f4d38d;
+}
+.role-tag {
+  font-size: 12px;
+}
+#bottom {
+  border-radius: 6px;
+  background: #fff7df;
+  color: var(--pine-deep);
+  padding: 4px 12px;
+  font-weight: 650;
+}
+#bids {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  max-width: 510px;
+  margin: 8px auto;
+}
+#bids button {
+  background: var(--gold);
+  color: var(--ink);
+  padding: 8px;
+}
+#bids button:first-child {
+  color: #fff;
+  background: transparent;
+  border-color: #668a80;
+}
+#declare {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  color: #ffdf9d;
+  font-size: 14px;
+}
+#shape {
+  min-height: 40px;
+  width: auto;
+  max-width: 70%;
+  padding: 5px 14px;
+}
+#table-empty.phase-message {
+  font-size: 16px;
+  color: #dceadf;
+  letter-spacing: 0;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.card.level-card::after {
+  content: '级';
+  position: absolute;
+  left: 6px;
+  top: 55%;
+  font-size: 11px;
+  background: #285f56;
+  color: white;
+  border-radius: 3px;
+  padding: 1px 3px;
+}
+.card.wild::after {
+  content: '配';
+  background: #a72538;
+}
+.card.wild {
+  background: #fff5da;
+}
+#results {
+  font-size: 14px;
+  text-align: left;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+#results p {
+  border-top: 1px solid #d5dbd4;
+  padding: 5px 0;
+}
+@media (max-width: 760px) {
+  #modes {
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  #modes button {
+    grid-template-columns: 1fr;
+    text-align: center;
+    padding: 10px 0;
+    gap: 2px;
+  }
+  #modes i {
+    font-size: 22px;
+  }
+  #modes strong {
+    font-size: 15px;
+  }
+  #modes small {
+    font-size: 10px;
+  }
+  #round-info {
+    font-size: 12px;
+    gap: 4px 10px;
+    margin-bottom: 8px;
+  }
+  #game-view:has(#round-info:not([hidden])) .card-backs {
+    display: none;
+  }
+  #game-view:has(#round-info:not([hidden])) .opponent {
+    padding: 6px;
+    flex: 1 1 0;
+  }
+  #game-view:has(#round-info:not([hidden])) .opponent-head .avatar {
+    display: none;
+  }
+  #game-view:has(#round-info:not([hidden])) .opponent-head div {
+    max-width: 100%;
+  }
+  #game-view:has(#round-info:not([hidden])) .opponent-head p {
+    white-space: normal;
+  }
+}
+#table-guide {
+  color: #d6e9df;
+  font-size: 13px;
+  line-height: 1.65;
+  max-width: 860px;
+  width: 100%;
+  margin: 0 auto 10px;
+}
+#table-guide summary {
+  text-align: center;
+  cursor: pointer;
+}
+#table-guide[open] {
+  background: #133b34;
+  padding: 12px 18px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#round-rules p {
+  margin: 10px 0;
+}
+#recent-actions {
+  padding-left: 20px;
+  color: #f2deb3;
+}
+#my-hand .eligible {
+  box-shadow: inset 0 0 0 3px #dda841;
+}

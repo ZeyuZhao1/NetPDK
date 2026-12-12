@@ -39,6 +39,7 @@ class PlayInfo:
 class Game:
     def __init__(self):
         self.players = {}
+        self.round = None
         self.played = [0] * 15
         self.player_order = []
         self.game_started = False
@@ -46,6 +47,7 @@ class Game:
         self.last_played_cards = []
         self.last_player_sid = None
         self.room_settings = {
+            'mode': 'pdk',
             'num_decks': 1,
             'include_jokers': True,
             'allow_airplane_wings': True,
@@ -230,6 +232,8 @@ class Game:
             'game_started': self.game_started,
             'my_hand': list(self.players.get(for_sid, {}).get('hand', [])),
             'played': self.played.copy(),
+            'round': ({**self.round, 'bottom': self.round['bottom'] if self.round['landlord'] else []}
+                      if self.round else None),
             'my_sid': for_sid,
             'players': [{'name': p['name'], 'sid': s, 'card_count': len(p['hand']), 'is_bot': p['is_bot']} for s, p in self.players.items()],
             'player_order': self.player_order.copy(),

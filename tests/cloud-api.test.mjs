@@ -328,3 +328,54 @@ test('packaged Worker plays a complete hinted game against a bot and resets for 
     assert.match(response.headers.get('content-type'),/javascript/);
   }
 });
+
+for(const [mode,seats] of [['ddz',3],['gd',4]])test(mode+' multi-seat permissions, privacy, bot fill, hints and round transitions',async t=>{
+  const h=await harness(t);
+  const host=await h.request('/api/rooms',{method:'POST',body:{name:'房主',mode}});
+  assert.equal(host.state.room_settings.mode,mode);
+  assert.equal((await h.action(host,'start_game')).status,400);
+  const guest=await h.request('/api/rooms',{method:'POST',body:{name:'B',room:host.room}});
+  assert.equal((await h.action(guest,'fill_bots')).status,403);
+  assert.equal((await h.action(guest,'update_room_settings',{mode:'ddz'})).status,403);
+  const add=await h.action(host,'fill_bots');
+  assert.equal(add.state.players.length,seats);
+  assert.equal((await h.action(host,'add_bot')).status,400);
+  assert.equal((await h.request('/api/rooms',{method:'POST',body:{name:'overflow',room:host.room}})).status,400);
+  for(let round=1;round<=2;round++){
+    let {state}=await h.action(host,'start_game');
+    assert.equal(state.round.deal,round);
+    assert.deepEqual(state.round.bottom,[]);
+    assert.equal(state.my_hand.length,mode==='gd'?27:17);
+    assert.equal((await h.action(host,'reset_match')).status,403);
+    assert.equal((await h.action(host,'update_room_settings',{mode})).status,400);
+    const clients=[host,guest];
+    const offTurn=clients.find(c=>c.state.my_sid!==state.current_turn_sid);
+    assert.equal((await h.action(offTurn,'request_hint')).status,400);
+    let steps=0;
+    while(state.game_started){
+      const human=clients.find(c=>c.state.my_sid===state.current_turn_sid);
+      if(human){
+        const suggestion=await h.action(human,'request_hint');
+        assert.equal(suggestion.state.revision,state.revision);
+        const hint=suggestion.hint;
+        const event=hint.bid!=null?'bid':hint.cards.length?'play_cards':'pass_turn';
+        const response=await h.action(human,event,hint);
+        assert.equal(response.status,200,response.message);
+        state=response.state;
+      }else{
+        h.db.sqlite.exec("UPDATE rooms SET state=json_set(state,'$.bot_after',0)");
+        state=(await h.poll(host)).state;
+      }
+      assert.ok(state.players.every(p=>!p.hand));
+      assert.ok(++steps<=450);
+    }
+    assert.ok(state.winner_name);
+    if(mode==='gd')assert.equal(state.round.out.length,4);
+    else assert.equal(state.round.scores.reduce((a,b)=>a+b),0);
+  }
+  const reset=await h.action(host,'reset_match');
+  assert.ok(!reset.state.round&&!reset.state.winner_name);
+  const original=await h.action(host,'update_room_settings',{mode:'pdk',num_decks:1,preset:'classic'});
+  assert.equal(original.state.room_settings.mode,'pdk');
+  assert.equal((await h.action(host,'start_game')).status,200);
+});

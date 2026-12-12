@@ -3,6 +3,9 @@ from functools import wraps
 from io import BytesIO
 import os
 import secrets
+import json
+import subprocess
+from pathlib import Path
 import socket
 from threading import RLock
 import uuid
@@ -12,7 +15,7 @@ from flask import Flask, Response, render_template, request
 from flask_socketio import SocketIO, emit
 
 from game_logic import Game
-from ai_logic import BotPlayer
+from ai_logic import BotPlayer, NODE
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
@@ -57,6 +60,52 @@ def error(message):
     emit('error', {'message': message})
 
 
+
+def capacity(mode=None):
+    return {'ddz': 3, 'gd': 4}.get(mode or game.room_settings['mode'], 12)
+
+
+def reset_match():
+    game.round = None
+    game.current_turn_sid = game.last_player_sid = None
+    game.last_played_cards = []
+    for player in game.players.values():
+        player['hand'] = []
+
+
+def team_action(sid, event, data):
+    if event != 'start_game' and (not game.game_started or game.current_turn_sid != sid):
+        return error('还没轮到你。')
+    script = Path(__file__).resolve().parent / 'scripts' / 'lan-table.mjs'
+    fields = ('players', 'player_order', 'game_started', 'current_turn_sid', 'last_player_sid',
+              'last_played_cards', 'room_settings', 'round')
+    payload = {'state': {k: getattr(game, k) for k in fields}, 'sid': sid, 'event': event, 'data': data}
+    try:
+        proc = subprocess.run([NODE, str(script)], input=json.dumps(payload), capture_output=True,
+                              text=True, encoding='utf-8', timeout=4, check=True)
+        result = json.loads(proc.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        app.logger.exception('Team game engine unavailable')
+        message = '请确认服务端已安装 Node.js 24，重新开局。'
+        if event == 'bot':
+            game.game_started = False
+            reset_match()
+            return broadcast_game_state(message)
+        return error(message)
+    if 'error' in result:
+        if event == 'bot':
+            app.logger.error('Bot decision rejected: %s', result['error'])
+            game.game_started = False
+            reset_match()
+            return broadcast_game_state('机器人异常，对局已重置。')
+        return error(result['error'])
+    if 'hint' in result:
+        return emit('hint', result['hint'])
+    for key in fields:
+        setattr(game, key, result['state'][key])
+    broadcast_game_state(result['message'], game.round.get('winner'))
+
+
 def action(event, host_only=False):
     def register(handler):
         @socketio.on(event)
@@ -69,6 +118,9 @@ def action(event, host_only=False):
                     return error('只有房主可以操作。')
                 if host_only and game.game_started:
                     return error('对局已经开始。')
+                if game.room_settings['mode'] != 'pdk' and event in (
+                        'start_game', 'request_hint', 'bid', 'play_cards', 'pass_turn'):
+                    return team_action(request.sid, event, data or {})
                 return handler(data or {})
         return wrapped
     return register
@@ -95,6 +147,8 @@ def handle_bot_turn(sid, expected):
     with lock:
         if revision != expected or not game.game_started or game.current_turn_sid != sid:
             return
+        if game.room_settings['mode'] != 'pdk':
+            return team_action(sid, 'bot', {})
         name = game.players[sid]['name']
         view = game.get_game_state(sid)
         try:
@@ -123,6 +177,7 @@ def handle_disconnect(*_):
             return
         name = game.players[request.sid]['name']
         game.remove_player(request.sid)
+        reset_match()
         host_sid = next((s for s in game.player_order if not game.players[s]['is_bot']), None)
         if not host_sid:
             for sid in game.player_order.copy():
@@ -137,20 +192,52 @@ def handle_join_game(data):
     if not isinstance(name, str) or not name.strip():
         return error('请输入昵称。')
     name = name.strip()[:24]
-    if not game.add_player(request.sid, name):
+    mode = data.get('mode', 'pdk') if host_sid is None else game.room_settings['mode']
+    if mode not in ('pdk', 'ddz', 'gd') or (mode != 'pdk' and not NODE):
+        return error('该玩法需要服务端安装 Node.js 24。')
+    if len(game.players) >= capacity(mode) or not game.add_player(request.sid, name):
         return error('无法加入，请确认房间未满、游戏还未开始且没有重复加入。')
+    if not host_sid:
+        game.update_room_settings({'mode': mode, 'num_decks': 2 if mode == 'gd' else 1})
     host_sid = host_sid or request.sid
+    reset_match()
     broadcast_game_state(f'{name} 加入了游戏！')
 
 
-@action('add_bot', host_only=True)
-def handle_add_bot(_):
+def insert_bot():
     names = {p['name'] for p in game.players.values()}
     number = 1
     while f'机器人 {number}' in names:
         number += 1
-    if not game.add_player('bot_' + uuid.uuid4().hex, f'机器人 {number}', True):
+    return game.add_player('bot_' + uuid.uuid4().hex, f'机器人 {number}', True)
+
+
+@action('bid')
+def handle_bid(_):
+    return error('当前不是叫分阶段。')
+
+
+@action('reset_match', host_only=True)
+def handle_reset(_):
+    reset_match()
+    broadcast_game_state('比赛进度已重置。')
+
+
+@action('fill_bots', host_only=True)
+def handle_fill(_):
+    if capacity() == 12 or len(game.players) >= capacity():
+        return error('当前无需补位。')
+    for _ in range(capacity() - len(game.players)):
+        insert_bot()
+    reset_match()
+    broadcast_game_state('已补齐机器人。')
+
+
+@action('add_bot', host_only=True)
+def handle_add_bot(_):
+    if len(game.players) >= capacity() or not insert_bot():
         return error('房间已满。')
+    reset_match()
     broadcast_game_state('机器人已加入。')
 
 
@@ -160,6 +247,7 @@ def handle_remove_bot(data):
     if not isinstance(sid, str) or not game.players.get(sid, {}).get('is_bot'):
         return error('只能移除机器人。')
     game.remove_player(sid)
+    reset_match()
     broadcast_game_state('机器人已移出房间。')
 
 
@@ -178,11 +266,23 @@ def handle_hint(_):
 
 @action('update_room_settings', host_only=True)
 def handle_update_room_settings(data):
+    mode = data.get('mode', 'pdk')
+    if mode not in ('pdk', 'gd', 'ddz') or (mode != 'pdk' and not NODE):
+        return error('该玩法需要服务端安装 Node.js 24。')
+    if len(game.players) > capacity(mode):
+        return error('请先移除多余的座位。')
+    if mode != 'pdk':
+        if game.room_settings['mode'] != mode:
+            reset_match()
+        game.update_room_settings({'mode': mode, 'num_decks': 2 if mode == 'gd' else 1})
+        return broadcast_game_state('玩法已切换。')
     decks, preset = data.get('num_decks'), data.get('preset')
     if type(decks) is not int or not 1 <= decks <= 6 or not isinstance(preset, str) or preset not in presets:
         return error('无效的房间设置。')
     flags = ('include_jokers', 'allow_rocket', 'allow_airplane_wings', 'allow_four_with_two')
-    game.update_room_settings({'num_decks': decks, **dict(zip(flags, presets[preset]))})
+    if game.room_settings['mode'] != mode:
+        reset_match()
+    game.update_room_settings({'mode': mode, 'num_decks': decks, **dict(zip(flags, presets[preset]))})
     broadcast_game_state('房间设置已更新。')
 
 

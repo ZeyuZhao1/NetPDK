@@ -10,6 +10,7 @@ const assets = { '/': { body: html, type: 'text/html; charset=utf-8' } };
 for (const [path, type] of [
   ['static/css/style.css', 'text/css'],
   ['static/js/rules.js', 'text/javascript'],
+  ['static/js/variants.js', 'text/javascript'],
   ['static/js/main.js', 'text/javascript'],
   ['static/js/cloud-transport.js', 'text/javascript'],
 ])
@@ -18,14 +19,20 @@ const assetSource = 'export const assets = ' + JSON.stringify(assets) + ';\n';
 await writeFile(resolve(root, 'cloud/assets.js'), assetSource);
 await mkdir(resolve(root, 'dist/server'), { recursive: true });
 await mkdir(resolve(root, 'dist/.openai'), { recursive: true });
+const modules = ['static/js/variants.js', 'cloud/tables.js', 'cloud/team-ai.js'];
+const shared = (await Promise.all(modules.map(read)))
+  .map((source) => source.replace(/^import \{[^}]*\} from .*;\n/gm, ''))
+  .join('\n');
 const source =
+  shared +
+  '\n' +
   (await read('static/js/rules.js')) +
   '\n' +
   (await read('cloud/game.js')).replace(/^(import |export \{).*;\n/gm, '') +
   '\n' +
   assetSource +
   '\n' +
-  (await read('cloud/worker.js')).replace(/^import .*;\n/gm, '');
+  (await read('cloud/worker.js')).replace(/^import \{[^}]*\} from .*;\n/gm, '');
 await writeFile(resolve(root, 'dist/server/index.js'), source);
 await cp(resolve(root, '.openai/hosting.json'), resolve(root, 'dist/.openai/hosting.json'));
 await cp(resolve(root, 'drizzle'), resolve(root, 'dist/.openai/drizzle'), { recursive: true });
