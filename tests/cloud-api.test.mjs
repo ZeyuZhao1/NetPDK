@@ -379,3 +379,38 @@ for(const [mode,seats] of [['ddz',3],['gd',4]])test(mode+' multi-seat permission
   assert.equal(original.state.room_settings.mode,'pdk');
   assert.equal((await h.action(host,'start_game')).status,200);
 });
+
+test('quick play creates and deals the chosen game in one request and never auto-starts a shared room', async t => {
+  const h = await harness(t);
+  for (const [mode, count, cards] of [['pdk', 3, 18], ['ddz', 3, 17], ['gd', 4, 27]]) {
+    const client = await h.request('/api/rooms', {method:'POST', body:{mode, quick:true, name:'小桥'}});
+    assert.equal(client.status, 200, client.message);
+    const {state} = client;
+    assert.equal(state.game_started, true);
+    assert.equal(state.room_settings.mode, mode);
+    assert.equal(state.my_hand.length, cards);
+    assert.equal(state.players.length, count);
+    assert.equal(state.players.filter(p => p.is_bot).length, count - 1);
+    assert.ok(state.players.every(p => !('hand' in p)));
+    assert.deepEqual((await h.poll(client)).state.my_hand, state.my_hand);
+  }
+  const {room} = await h.request('/api/rooms', {method:'POST',body:{mode:'gd', name:'房主'}});
+  const guest = await h.request('/api/rooms', {method:'POST',body:{room, mode:'ddz', quick:true, name:'来客'}});
+  assert.equal(guest.state.room_settings.mode, 'gd');
+  assert.equal(guest.state.game_started, false);
+  assert.equal(guest.state.players.length, 2);
+});
+
+test('the cloud page ships its three-column picker and complete stylesheet atomically', async () => {
+  const {default: worker} = await import('../dist/server/index.js');
+  const fetchAsset = path => worker.fetch(new Request('https://cards.example' + path), {});
+  const page = await (await fetchAsset('/')).text();
+  const css = await (await fetchAsset('/static/css/style.css')).text();
+  assert.ok(css.length && page.includes('<style>' + css + '</style>'));
+  assert.ok(!page.includes('rel="stylesheet"'));
+  assert.deepEqual([...page.matchAll(/data-mode="(\w+)"/g)].map(match => match[1]), ['pdk', 'ddz', 'gd']);
+  assert.match(page, /#modes\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  const fan = await fetchAsset('/static/art/fan.svg?v=6');
+  assert.equal(fan.status, 200);
+  assert.match(fan.headers.get('content-type'), /image\/svg\+xml/);
+});

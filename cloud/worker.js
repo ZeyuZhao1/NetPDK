@@ -280,6 +280,15 @@ export default {
         if (joinNow) apply(room, sid, 'join_game', { name: data.name });
         if (joinNow && data.mode && data.mode !== 'pdk')
           apply(room, sid, 'update_room_settings', { mode: data.mode });
+        // Quick play only applies to a newly created table. Commit the seats and
+        // deal with the room so a failed setup never leaves a half-filled table.
+        if (joinNow && data.quick === true) {
+          if (room.game.room_settings.mode === 'pdk') {
+            apply(room, sid, 'add_bot', {});
+            apply(room, sid, 'add_bot', {});
+          } else apply(room, sid, 'fill_bots', {});
+          apply(room, sid, 'start_game', {});
+        }
         await env.DB.prepare('INSERT INTO rooms (id, revision, state, updated_at) VALUES (?, 0, ?, ?)')
           .bind(id, JSON.stringify(room), Date.now())
           .run();
