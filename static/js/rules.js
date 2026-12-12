@@ -30,6 +30,7 @@ export const HandType = Object.freeze(
   ),
 );
 const defaults = {
+  mode: 'pdk',
   num_decks: 1,
   include_jokers: true,
   allow_airplane_wings: true,
@@ -59,6 +60,7 @@ export class Game {
     this.last_player_sid = null;
     this.room_settings = { ...defaults };
     this.played = Array(15).fill(0);
+    this.round = null;
     if (state) {
       const saved = clone(state);
       for (const key of [
@@ -68,6 +70,7 @@ export class Game {
         'last_played_cards',
         'last_player_sid',
         'played',
+        'round',
       ]) {
         if (saved[key] !== undefined) this[key] = saved[key];
       }
@@ -85,13 +88,15 @@ export class Game {
       last_player_sid: this.last_player_sid,
       room_settings: this.room_settings,
       played: this.played,
+      round: this.round,
     });
   }
   update_room_settings(settings) {
     if (!settings || typeof settings !== 'object') return;
+    if (['pdk', 'gd', 'ddz'].includes(settings.mode)) this.room_settings.mode = settings.mode;
     if (settings.num_decks !== undefined)
       this.room_settings.num_decks = Math.min(6, Math.max(1, Math.trunc(Number(settings.num_decks)) || 1));
-    for (const key of Object.keys(defaults).filter((key) => key !== 'num_decks')) {
+    for (const key of Object.keys(defaults).filter((key) => key !== 'num_decks' && key !== 'mode')) {
       if (typeof settings[key] === 'boolean') this.room_settings[key] = settings[key];
     }
   }

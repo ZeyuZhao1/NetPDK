@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#123c35">
-    <meta name="description" content="和朋友在线玩跑得快：新建房间、分享链接，或添加机器人随时开局。">
-    <title>NetPDK · 跑得快</title>
+    <meta name="description" content="在线玩跑得快、斗地主和掼蛋：新建房间、分享链接，或添加机器人随时开局。">
+    <title>NetPDK · 跑得快 / 斗地主 / 掼蛋</title>
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body data-lan-ip="{{ lan_ip or '' }}">
     <header class="site-header">
-        <a href="/" class="brand" aria-label="NetPDK 跑得快首页"><span class="brand-mark" aria-hidden="true">♠</span><strong>NetPDK</strong><span class="brand-name">跑得快</span></a>
+        <a href="/" class="brand" aria-label="NetPDK 首页"><span class="brand-mark" aria-hidden="true">♠</span><strong>NetPDK</strong><span class="brand-name">在线牌桌</span></a>
         <div class="header-tools">
             <span id="header-room" class="header-room" hidden>房间 <strong id="header-room-code"></strong></span>
             <p id="connection-status" class="connection-status" role="status" aria-live="polite" hidden>准备连接</p>
@@ -20,7 +20,12 @@
     </header>
     <main class="app-shell">
         <section id="lobby-view" aria-label="游戏大厅">
-            <div class="lobby-intro"><h1>一起，打场好牌。</h1><p>三五好友，快速开局，享受纯粹的跑得快。</p></div>
+            <div class="lobby-intro"><h1>一起，打场好牌。</h1><p>选择玩法，邀请朋友或与机器人对局。</p></div>
+            <div id="modes" aria-label="选择玩法">
+                <button data-mode="pdk" aria-pressed="true"><i>♠</i><strong>跑得快</strong><small>2–12 人 · 自由对战</small></button>
+                <button data-mode="ddz" aria-pressed="false"><i>♦</i><strong>斗地主</strong><small>3 人 · 叫分制</small></button>
+                <button data-mode="gd" aria-pressed="false"><i>♥</i><strong>掼蛋</strong><small>4 人 · 对家升级</small></button>
+            </div>
             <div id="last-result" class="result-banner" role="status" hidden></div>
             <div class="lobby-grid">
                 <section class="panel room-entry" aria-labelledby="entry-title">
@@ -32,6 +37,11 @@
                 </section>
                 <section id="room-settings" class="panel settings-panel" aria-labelledby="settings-title">
                     <div class="section-heading"><h2 id="settings-title">房间设置</h2><span id="host-note" class="helper">房主可在开局前修改</span></div>
+                    <div id="variant-settings" hidden>
+                        <h3 id="mode-title"></h3><p id="mode-note"></p>
+                        <button id="fill-bots" class="button-primary">补齐机器人</button>
+                        <button id="reset-match" class="text-button" hidden>重置比赛</button>
+                    </div>
                     <div class="settings-fields">
                         <label class="field" for="deck-count"><span>扑克牌副数</span><select id="deck-count"><option value="1">1 副牌</option><option value="2">2 副牌</option><option value="3">3 副牌</option><option value="4">4 副牌</option><option value="5">5 副牌</option><option value="6">6 副牌</option></select></label>
                         <label class="field" for="rule-preset"><span>玩法模式</span><select id="rule-preset"><option value="full">全规则 · 推荐</option><option value="classic">经典跑得快</option><option value="strict">严谨竞赛</option></select></label>
@@ -41,7 +51,7 @@
                 </section>
             </div>
             <section class="panel seats-panel" aria-labelledby="seats-title">
-                <div class="section-heading"><h2 id="seats-title">已入座 <span id="player-count" class="muted">0 人</span></h2><span class="helper">至少 2 人即可开局</span></div>
+                <div class="section-heading"><h2 id="seats-title">已入座 <span id="player-count" class="muted">0 人</span></h2><span class="helper" id="capacity">至少 2 人即可开局</span></div>
                 <ul id="lobby-players" class="seat-list"><li class="empty-seat"><span class="avatar empty-avatar" aria-hidden="true">＋</span><span>等你入座</span></li></ul>
             </section>
             <section id="share-panel" class="panel share-panel" aria-label="房间分享">
@@ -50,9 +60,26 @@
                 <button id="copy-link-btn" class="secondary-btn" hidden>复制邀请链接</button><button id="leave-room-btn" class="text-button" hidden>离开房间</button><img id="room-qr" alt="加入房间二维码" hidden>
             </section>
             <div class="start-area"><button id="start-btn" class="button-gold">入座后即可开始</button><p id="start-note" class="helper">房主负责开始游戏，朋友可以随时加入大厅。</p></div>
-            <details class="rules-note"><summary>玩法说明</summary><p>先出完手牌的玩家获胜。跟牌需同牌型、同张数且点数更大；炸弹可以压普通牌，王炸不能被盖过。顺子至少 5 张，连对至少 3 对，飞机至少 2 组三张。以上连续牌型（含飞机带牌）不能含 2 或王。新一轮的首位玩家必须出牌。经典模式不带王且禁用四带二；全规则支持王炸；严谨模式不带王且禁用飞机带翼。</p></details>
+            <details class="rules-note"><summary>跑得快规则</summary><p>先出完手牌的玩家获胜。跟牌需同牌型、同张数且点数更大；炸弹可以压普通牌，王炸不能被盖过。顺子至少 5 张，连对至少 3 对，飞机至少 2 组三张。以上连续牌型（含飞机带牌）不能含 2 或王。新一轮的首位玩家必须出牌。经典模式不带王且禁用四带二；全规则支持王炸；严谨模式不带王且禁用飞机带翼。</p></details>
+            <details class="rules-note" id="ddz-rules"><summary>斗地主规则 · 经典叫分</summary>
+              <p>一副 54 张，三人各 17 张。随机首叫，每人一轮，可不叫或叫比当前更高的 1、2、3 分。叫到 3 分立即定地主，否则最高分者为地主。全不叫重新发牌并轮换首叫。地主明拿 3 张底牌，先出牌，另两人共同对抗地主。</p>
+              <p>从小到大为 3 至 A、2、小王、大王。同型同张比主体点数。单、对、三张、三带一、三带一对，顺子至少 5 张、连对至少 3 对、飞机至少连续 2 组三张。连续主体不含 2 或王。飞机可不带，或每组三张带一单或一对。四张可带两单或两对，此时不算炸弹。带牌不得取自主体，单翼同点最多两张，可成对，不能同时带双王，带对须不同点。</p>
+              <p>四张同点炸弹压普通牌，双王火箭最大。可主动过牌，连续两家过牌后由最后出牌者领出。任一人先走完，其阵营获胜。每个炸弹、火箭各翻倍。地主获胜且农民都未出牌算春天，农民获胜且地主仅出过一手算反春，另翻一倍。每名农民与地主结算叫分 × 倍率，地主得失为单个农民的两倍。</p>
+            </details>
+            <details class="rules-note" id="gd-rules"><summary>掼蛋规则 · 双副升级</summary>
+              <p>四人按入座顺序轮流出牌，1、3 座对 2、4 座。两副含王共 108 张，各 27 张。首局随机先出，从 2 打起。单张、对子、三张、三带一对按主体比较，大小王最高，其次为本局级牌，再按 A 至 2。红心级牌可配成除王外的牌，单出或两张单独成对按级牌计。有多种配法时可指定牌型。</p>
+              <p>顺子固定 5 张，连对固定 3 对，钢板固定连续 2 组三张。按自然顺序比较，不含王，级牌回到原点数。A 可在两端，如 A2345、10JQKA、AA2233、AAA222，不可跨端。普通牌需同型压过。炸弹从低到高为四张、五张、五张同花顺、六至十张同点、四王。相同张数的同点炸弹按级牌顺序比较。连续过牌至无人跟时由最后出牌者领出，已走完则由其对家接风。</p>
+              <p>头游一方获胜，对家第二、第三、第四分别升 3、2、1 级，最高升至 A。下一局打胜方级别。本方主打 A 且头游、队友不末游即赢得整场。累计三次主打 A 未过则该队回到 2。更换阵容或玩法会重置比赛。</p>
+              <p>下局末游向头游进贡。双上时两名落败者分别进贡，较大给头游，较小给二游，同点时头游下家给头游。进贡选除红心级牌外最大的单张，受贡者从原手牌中还一张不超过 10 的非级牌，没有则还最小非红心级牌。进贡大者先出，同点由头游下家先出。应进贡者合计持两张大王则抗贡，由头游先出。</p>
+            </details>
         </section>
         <section id="game-view" aria-label="对局牌桌" style="display:none">
+            <div id="round-info" hidden><strong id="round-role"></strong><span id="round-score"></span><span id="bottom"></span></div>
+            <details id="table-guide" hidden>
+                <summary>最近出牌与本局规则</summary>
+                <ol id="recent-actions"></ol>
+                <div id="round-rules"></div>
+            </details>
             <div id="opponents-area" aria-label="其他玩家"></div>
             <div id="game-info" role="status" aria-live="polite"><p id="game-message"></p><p id="turn-hint"></p></div>
             <section id="table-area" aria-label="场上出的牌">
@@ -64,13 +91,15 @@
                 <div class="my-header"><div class="hand-title"><h2 id="my-name">我的手牌</h2><span id="hand-count"></span></div><div class="hand-tools"><button id="hint-btn" class="button-ghost compact" hidden>出牌提示</button><button id="sort-btn" class="button-ghost compact">按组排列</button><span id="selected-count" aria-live="polite">已选 0 张</span></div></div>
                 <div id="my-hand" aria-label="点击手牌选择，再点击出牌"></div>
                 <div id="selection-preview" aria-label="已选手牌，点击移除" hidden></div>
+                <label id="declare" hidden>选择牌型 <select id="shape"></select></label>
+                <div id="bids" hidden><button data-bid="0">不叫</button><button data-bid="1">1 分</button><button data-bid="2">2 分</button><button data-bid="3">3 分</button></div>
                 <div id="controls"><button id="clear-btn" class="button-ghost">清空</button><button aria-describedby="action-note" id="play-btn" class="button-gold">出牌</button><button id="pass-btn" class="button-ghost">过牌</button></div>
                 <p role="status" id="action-note" class="action-note">点击手牌选择，再点击出牌</p>
             </section>
         </section>
     </main>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-    <dialog id="result-dialog" class="result-dialog"><span class="result-suit" aria-hidden="true">♠</span><h2>好牌，下局见。</h2><p id="winner-message"></p><div class="entry-actions"><button id="result-close-btn" class="secondary-btn">返回大厅</button><button id="rematch-btn" class="button-gold">再来一局</button></div></dialog>
+    <dialog id="result-dialog" class="result-dialog"><span class="result-suit" aria-hidden="true">♠</span><h2>好牌，下局见。</h2><p id="winner-message"></p><div id="results"></div><div class="entry-actions"><button id="result-close-btn" class="secondary-btn">返回大厅</button><button id="rematch-btn" class="button-gold">再来一局</button></div></dialog>
     <script src="https://cdn.socket.io/4.5.2/socket.io.min.js"></script>
     <script type="module" src="/static/js/main.js"></script>
 </body>
