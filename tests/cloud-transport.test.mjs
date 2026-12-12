@@ -138,3 +138,18 @@ test('a play queued behind a poll keeps the revision seen at click time',async()
     assert.equal(action.expected_revision,2);
     assert.equal(h.of('action_pending').at(-1).pending,false);
 });
+
+test('a missing invite shows the room error without expiring an unrelated session',async()=>{
+    const h=harness(async()=>reply({message:'房间不存在，请检查房间码。'},404));
+    await h.socket.emit('join_game',{room:'ABCD1234',name:'Alice'});
+    assert.equal(h.of('error').at(-1).message,'房间不存在，请检查房间码。');
+    assert.equal(h.of('session_expired').length,0);
+    assert.equal(h.of('action_pending').at(-1).pending,false);
+});
+
+test('restoring a saved seat disables new joins until a state arrives',async()=>{
+    const h=harness(async()=>reply({state:state(1)}),{restore:true});
+    await h.timer(0);
+    assert.deepEqual(h.of('connection_status').map(item=>item.restoring),[true,false]);
+    assert.equal(h.of('game_update').length,1);
+});

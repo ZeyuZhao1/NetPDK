@@ -3,12 +3,17 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (path) => readFile(resolve(root, path), 'utf8');
+// Bind the cloud layout to the page in one response. Keep the CSS endpoint
+// for older clients and the separate versioned link in the LAN template.
+const css = await read('static/css/style.css');
 const html = (await read('templates/index.html'))
+  .replace(/<link rel="stylesheet" href="\/static\/css\/style\.css[^"]*">/, () => '<style>' + css + '</style>')
   .replace(/<body[^>]*>/, '<body data-cloud="true">')
-  .replace('https://cdn.socket.io/4.5.2/socket.io.min.js', '/static/js/cloud-transport.js');
+  .replace('https://cdn.socket.io/4.5.2/socket.io.min.js', '/static/js/cloud-transport.js?v=6');
 const assets = { '/': { body: html, type: 'text/html; charset=utf-8' } };
 for (const [path, type] of [
   ['static/css/style.css', 'text/css'],
+  ['static/art/fan.svg', 'image/svg+xml'],
   ['static/js/rules.js', 'text/javascript'],
   ['static/js/variants.js', 'text/javascript'],
   ['static/js/main.js', 'text/javascript'],
