@@ -1,0 +1,10 @@
+{
+  "name": "netpdk-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-cloud.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "dev": "node scripts/dev-cloud.mjs"
+  }
+}
