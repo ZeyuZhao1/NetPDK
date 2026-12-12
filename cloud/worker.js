@@ -39,7 +39,10 @@ function apply(room,sid,event,data) {
     if(['start_game','add_bot','update_room_settings'].includes(event) && room.host_sid!==sid) fail('只有房主可以操作。',403);
     if(event==='add_bot') {
       if(occupancy(room)>=12) fail('房间已满。');
-      if(!game.add_player('bot_'+uuid(),`机器人 ${game.player_order.filter(s=>game.players[s].is_bot).length+1}`,true)) fail('游戏已开始或房间已满。');
+      const names=new Set(Object.values(game.players).map(p=>p.name));
+      let number=1;
+      while(names.has(`机器人 ${number}`)) number++;
+      if(!game.add_player('bot_'+uuid(),`机器人 ${number}`,true)) fail('游戏已开始或房间已满。');
       room.message='机器人已加入。';
     } else if(event==='remove_bot') {
       if(room.host_sid!==sid) fail('只有房主可以操作。',403);
@@ -50,7 +53,7 @@ function apply(room,sid,event,data) {
       if(game.game_started) fail('对局进行中，不能修改设置。');
       const decks=Number(data.num_decks);
       const presets={full:[true,true,true,true],classic:[false,false,true,false],strict:[false,false,false,true]};
-      if(!Number.isInteger(decks)||decks<1||decks>6||typeof data.preset!=='string'||!Object.hasOwn(presets,data.preset)) fail('无效的房间设置。');
+      if(typeof data.num_decks!=='number'||!Number.isInteger(decks)||decks<1||decks>6||typeof data.preset!=='string'||!Object.hasOwn(presets,data.preset)) fail('无效的房间设置。');
       const [include_jokers,allow_rocket,allow_airplane_wings,allow_four_with_two]=presets[data.preset];
       game.update_room_settings({num_decks:decks,include_jokers,allow_rocket,allow_airplane_wings,allow_four_with_two,preset:data.preset});
       room.message='房间设置已更新。';
@@ -65,7 +68,7 @@ function apply(room,sid,event,data) {
       if(status==='WIN') room.winner_name=player.name;
     } else if(event==='pass_turn') {
       const [ok,message]=game.pass_turn(sid); if(!ok) fail(message);
-      room.message=`${player.name} 选择要不起。`;
+      room.message=`${player.name} 过牌。`;
     } else if(event==='leave_room') {
       // End the current round if a human explicitly leaves; refresh/reconnect never removes a seat.
       game.game_started=false; game.current_turn_sid=null;game.last_player_sid=null;game.last_played_cards=[];
@@ -74,15 +77,18 @@ function apply(room,sid,event,data) {
       room.message=`${player.name} 已离开，返回大厅。`; room.winner_name=null;
     } else fail('未知操作。');
   }
+  if(game.game_started && game.players[game.current_turn_sid]?.is_bot)
+    room.bot_after=Date.now()+800;
   room.game=game.toJSON();
 }
 function tickBot(room) {
-  const game=new Game(room.game), sid=game.current_turn_sid;
-  if(!game.game_started||!game.players[sid]?.is_bot||Date.now()<(room.bot_after||0)) return false;
+  const sid=room.game.current_turn_sid;
+  if(!room.game.game_started||!room.game.players[sid]?.is_bot||Date.now()<(room.bot_after||0)) return false;
+  const game=new Game(room.game);
   const move=botMove(game,sid);
   const [status,message]=move[0]==='pass'?game.pass_turn(sid):game.play_turn(sid,move);
   if(!status) throw new Error('Bot move failed: '+message);
-  room.message=`${game.players[sid].name} ${move[0]==='pass'?'选择要不起':`打出了 ${move.join(' ')}`}`;
+  room.message=`${game.players[sid].name} ${move[0]==='pass'?'过牌':`打出了 ${move.join(' ')}`}`;
   if(status==='WIN') room.winner_name=game.players[sid].name;
   room.game=game.toJSON();room.bot_after=Date.now()+850;
   return true;
@@ -153,17 +159,24 @@ export default {
           const game=new Game(room.game);
           if(!game.game_started||game.current_turn_sid!==sid) fail('轮到你时才能获取提示。');
           const cards=botMove(game,sid);
-          return json({state:visible(room,sid),hint:{cards:cards[0]==='pass'?[]:cards,message:cards[0]==='pass'?'暂时没有合适的跟牌，可以选择要不起。':'已选中建议出牌，确认后点击出牌。'}});
+          return json({state:visible(room,sid),hint:{cards:cards[0]==='pass'?[]:cards,message:cards[0]==='pass'?'建议过牌，保留手牌。':'已选中建议出牌，确认后点击出牌。'}});
         }
         let changed=false;
         if(request.method==='POST') {
           const key=sid+':'+data.request_id;
           if(!(room.recent||[]).includes(key)) {
+            if(['play_cards','pass_turn','start_game'].includes(data.event) &&
+               data.expected_revision!==undefined && data.expected_revision!==rev)
+              fail('牌局已更新，请确认后重新操作。',412);
             apply(room,sid,data.event,data.data??{});
             room.recent=[...(room.recent||[]),key].slice(-64); changed=true;
           }
         }
-        changed=tickBot(room)||changed;
+        if(!changed && request.method==='GET') {
+          changed=tickBot(room);
+          if(!changed && url.searchParams.get('since')===String(rev))
+            return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
+        }
         if(!changed||await save(env.DB,room,rev)) return json({state:visible(room,sid)});
       }
       fail('房间繁忙，请重试。',409);

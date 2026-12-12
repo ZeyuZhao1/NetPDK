@@ -1,3 +1,9 @@
+import {Game, CARD_VALUES} from './rules.js';
+
+const labels = ['无效牌型','单张','对子','三张','三带一','三带二','顺子','连对','飞机','飞机带单','飞机带对','炸弹','四带二','王炸'];
+const ranks = Object.fromEntries(Object.entries(CARD_VALUES).map(([rank,value])=>[value,rank]));
+const describe = info => info.value === 99 ? '王炸' : info.hand_type ? `${labels[info.hand_type]} · ${ranks[info.value]}` : labels[0];
+
 document.addEventListener('DOMContentLoaded', () => {
     const socket = io();
     const cloud = document.body.dataset.cloud === 'true';
@@ -11,10 +17,27 @@ document.addEventListener('DOMContentLoaded', () => {
     let joined = false, joining = false, pending = false, latestState = null, mySid = null;
     let connected = !cloud, settingsDirty = false, submittedSettings = null;
     let currentHand = [], selected = new Set(), toastTimer;
-    const values = {'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'10':10,'J':11,'Q':12,'K':13,'A':14,'2':15,'小王':16,'大王':17};
+    let grouped = false;
+    const rules = new Game();
     const suits = {'♣':1,'♦':2,'♥':3,'♠':4};
-    const cardValue = card => values[card] || values[card.slice(1)];
-    const sortCards = cards => [...cards].sort((a,b) => cardValue(a)-cardValue(b) || (suits[a[0]]||99)-(suits[b[0]]||99));
+    const cardValue = card => rules._get_card_value(card);
+    function sortCards(cards) {
+        const counts = Array(18).fill(0);
+        for (const card of cards) counts[cardValue(card)]++;
+        return [...cards].sort((a,b) => (grouped && counts[cardValue(b)]-counts[cardValue(a)]) ||
+            cardValue(a)-cardValue(b) || (suits[a[0]]||99)-(suits[b[0]]||99));
+    }
+    function selectedCards() {
+        return [...selected].sort((a,b)=>a-b).map(i=>currentHand[i]);
+    }
+    function selectCards(cards) {
+        selected.clear();
+        for (const card of cards) {
+            const index = currentHand.findIndex((c,i)=>c===card && !selected.has(i));
+            if (index>=0) selected.add(index);
+        }
+        syncSelection();
+    }
     const initial = name => Array.from(name || '牌')[0];
     const isHost = () => joined && latestState?.host_sid === mySid;
     const myTurn = () => joined && latestState?.game_started && latestState.current_turn_sid === mySid;
@@ -28,24 +51,35 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateControls() {
         const host = isHost(), active = !!latestState?.game_started, turn = myTurn();
         const unavailable = pending || (joined && !connected);
+        for (const id of ['leave-room-btn','game-leave-btn']) $(id).disabled = pending;
         joinBtn.disabled = createBtn.disabled = joined || joining || pending;
         nameInput.disabled = joined || joining;
         if (cloud) roomInput.disabled = joined || joining || !!latestState?.room;
         deckSelect.disabled = presetSelect.disabled = !host || active || unavailable;
         applyBtn.disabled = !host || active || unavailable;
         applyBtn.textContent = settingsDirty ? '应用设置 · 未保存' : '应用设置';
-        addBotBtn.disabled = !joined || (cloud && !host) || active || unavailable || (latestState?.players.length || 0) >= 12;
+        addBotBtn.disabled = !joined || !host || active || unavailable || (latestState?.players.length || 0) >= 12;
         startBtn.disabled = !host || unavailable || active || settingsDirty || (latestState?.players.length || 0) < 2;
         startBtn.textContent = !joined ? '入座后即可开始' : !host ? '等待房主开始' : settingsDirty ? '请先应用房间设置' : (latestState?.players.length || 0) < 2 ? '邀请朋友，或添加机器人' : '开始游戏';
         $('start-note').textContent = host && settingsDirty ? '房间规则尚未保存，应用设置后即可开始。' : host ? '你是房主，可以调整规则、添加机器人，然后开始。' : joined ? '已入座。房主准备好后即可开始游戏。' : '房主负责开始游戏，朋友可以随时加入大厅。';
         $('host-note').textContent = host ? '你是房主' : '房主可在开局前修改';
-        playBtn.disabled = !turn || unavailable || selected.size === 0;
+        const cards = selectedCards();
+        const [valid,reason] = rules._validate_play(cards);
+        playBtn.disabled = !turn || unavailable || !valid;
+        $('sort-btn').disabled = pending;
         passBtn.disabled = !turn || unavailable || !latestState?.last_played_cards.length || latestState.last_player_sid === mySid;
         clearBtn.disabled = !selected.size || pending;
         hintBtn.disabled = !turn || unavailable;
         playBtn.textContent = selected.size ? `出牌 · ${selected.size}` : '出牌';
         $('selected-count').textContent = `已选 ${selected.size} 张`;
-        $('action-note').textContent = joined && !connected ? '连接已中断，恢复后可继续出牌' : pending ? '正在同步…' : turn ? (selected.size ? '已选好手牌，确认后点击出牌' : '轮到你出牌了 · 点击手牌选择') : '等待其他玩家出牌 · 可以提前选好手牌';
+        const note = $('action-note');
+        note.classList.toggle('invalid', !!turn && !!cards.length && !valid);
+        note.textContent = joined && !connected ? '连接已中断，恢复后可继续出牌' :
+            pending ? '正在同步…' :
+            cards.length ? (turn && !valid ? reason : describe(rules._get_play_info(cards)) +
+                (turn ? ' · 可以出牌' : ' · 已预选，等待轮到你')) :
+            !turn ? '等待其他玩家出牌 · 可以提前选牌' :
+            passBtn.disabled ? '新一轮由你先出，不能过牌' : '选择更大的同型牌或炸弹，也可以过牌';
         $('rematch-btn').hidden = !host;
         $('rematch-btn').disabled = unavailable;
         document.querySelectorAll('.remove-bot').forEach(button => { button.disabled = unavailable; });
@@ -68,12 +102,27 @@ document.addEventListener('DOMContentLoaded', () => {
         submittedSettings = {num_decks:Number(deckSelect.value), preset:presetSelect.value};
         socket.emit('update_room_settings', submittedSettings);
     };
-    playBtn.onclick = () => { if (!playBtn.disabled) socket.emit('play_cards', {cards:[...selected].sort((a,b)=>a-b).map(i=>currentHand[i])}); };
+    playBtn.onclick = () => { if (!playBtn.disabled) socket.emit('play_cards', {cards:selectedCards()}); };
     passBtn.onclick = () => { if (!passBtn.disabled) socket.emit('pass_turn'); };
     hintBtn.onclick = () => { if (!hintBtn.disabled) socket.emit('request_hint'); };
     function clearSelection() { selected.clear(); syncSelection(); }
     clearBtn.onclick = clearSelection;
-    $('sort-btn').onclick = () => { selected.clear(); currentHand = sortCards(currentHand); renderCards(handEl,currentHand,true); updateHandLayout(); updateControls(); };
+    $('sort-btn').onclick = () => {
+        const cards = selectedCards();
+        grouped = !grouped;
+        $('sort-btn').textContent = grouped ? '按点数排' : '按组排列';
+        currentHand = sortCards(currentHand);
+        renderCards(handEl,currentHand,true);
+        handEl.scrollLeft = 0;
+        updateHandLayout();
+        selectCards(cards);
+    };
+    $('selection-preview').onclick = event => {
+        if (!pending && event.target.matches('button')) {
+            selected.delete(Number(event.target.dataset.index));
+            syncSelection();
+        }
+    };
     handEl.addEventListener('click', event => {
         const button = event.target.closest('button.card');
         if (!button || pending) return;
@@ -85,6 +134,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.key === 'Escape' && !dialog.open && !['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName)) clearSelection();
     });
     function syncSelection() {
+        const preview = $('selection-preview');
+        preview.hidden = !selected.size;
+        preview.replaceChildren();
+        for (const index of [...selected].sort((a,b)=>a-b)) {
+            const chip = document.createElement('button');
+            chip.textContent = currentHand[index];
+            chip.dataset.index = String(index);
+            chip.setAttribute('aria-label', '取消选择 ' + chip.textContent);
+            chip.classList.toggle('red', /[♥♦]|大王/.test(chip.textContent));
+            preview.append(chip);
+        }
         for (const button of handEl.querySelectorAll('.card')) {
             const active = selected.has(Number(button.dataset.handIndex));
             button.classList.toggle('selected',active);button.setAttribute('aria-pressed',String(active));
@@ -105,7 +165,6 @@ document.addEventListener('DOMContentLoaded', () => {
     $('rematch-btn').onclick = () => { dialog.close();socket.emit('start_game'); };
     if (cloud) {
         $('cloud-room-controls').hidden = createBtn.hidden = false;
-        hintBtn.hidden = false;
         roomInput.value = new URL(location.href).searchParams.get('room') || '';
         joinBtn.textContent = '加入房间';
         $('connection-status').hidden = false;
@@ -137,25 +196,36 @@ document.addEventListener('DOMContentLoaded', () => {
             renderLobby({players:[],host_sid:null});
             setGameView(false);updateControls();toast(data.message,'error');
         });
-        socket.on('hint', data => {
-            selected.clear(); const available = currentHand.map((card,index)=>({card,index}));
-            for (const card of data.cards || []) {
-                const found = available.findIndex(item=>item.card===card);
-                if (found >= 0) selected.add(available.splice(found,1)[0].index);
-            }
-            syncSelection();
-            const first = handEl.querySelector('.selected');
-            if (first) handEl.scrollTo({left:Math.max(0,first.offsetLeft-(handEl.clientWidth-first.offsetWidth)/2),behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-            toast(data.message);
-        });
     } else {
+        socket.on('disconnect', () => {
+            joined = joining = connected = settingsDirty = false;
+            submittedSettings = null;
+            latestState = null;
+            currentHand = [];
+            selected.clear();
+            if (dialog.open) dialog.close();
+            setGameView(false);
+            renderLobby({players:[]});
+            updateControls();
+            toast('连接中断，请在恢复后重新入座。','error');
+        });
+        socket.on('connect', () => { connected = true; updateControls(); });
         $('entry-title').textContent = '加入局域网牌桌';
         const share = new URL(location.href);
         if (['localhost','127.0.0.1'].includes(share.hostname) && document.body.dataset.lanIp) share.hostname = document.body.dataset.lanIp;
         $('room-url').textContent = share.href;
+        $('room-qr').src = '/invite.svg';
+        $('room-qr').hidden = false;
         $('room-code').textContent = '局域网';
         $('share-panel').querySelector('h3').textContent = '同一网络，打开同一个地址';
     }
+    hintBtn.hidden = false;
+    socket.on('hint', data => {
+        selectCards(data.cards || []);
+        const first = handEl.querySelector('.selected');
+        if (first) handEl.scrollTo({left:Math.max(0,first.offsetLeft-(handEl.clientWidth-first.offsetWidth)/2),behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+        toast(data.message);
+    });
     socket.on('error', data => { joining = false;updateControls();toast(data.message,'error'); });
     socket.on('game_update', state => {
         latestState = state;mySid = state.my_sid;
@@ -208,7 +278,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const name = document.createElement('span');name.className='seat-name';name.textContent=player.name;name.title=player.name;
             const role = document.createElement('span');role.className='seat-role';role.textContent=[player.sid===state.host_sid?'房主':'',player.sid===mySid?'你':'',player.is_bot?'策略机器人':''].filter(Boolean).join(' · ')||'牌友';
             info.append(name,role);li.append(info);
-            if (cloud && isHost() && player.is_bot) {
+            if (isHost() && player.is_bot) {
                 const remove=document.createElement('button');remove.className='remove-bot';remove.textContent='×';remove.setAttribute('aria-label',`移除 ${player.name}`);remove.onclick=()=>socket.emit('remove_bot',{sid:player.sid});li.append(remove);
             }
             list.append(li);
@@ -219,15 +289,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (state.message && joined) $('entry-note').textContent = state.message;
     }
     function renderGame(state) {
+        rules.update_room_settings(state.room_settings);
+        rules.current_turn_sid = state.current_turn_sid;
+        rules.last_player_sid = state.last_player_sid;
+        rules.last_played_cards = state.last_played_cards;
         const hand=sortCards(state.my_hand);
         if (JSON.stringify(hand)!==JSON.stringify(currentHand)) {
-            currentHand=hand;selected.clear();renderCards(handEl,currentHand,true);
+            currentHand=hand;selected.clear();renderCards(handEl,currentHand,true);syncSelection();
         }
         const me=state.players.find(player=>player.sid===mySid);
         $('my-name').textContent=me?`${me.name}的手牌`:'我的手牌';
         $('hand-count').textContent=`${currentHand.length} 张`;
         const last=state.players.find(player=>player.sid===state.last_player_sid);
-        $('last-play-info').textContent=state.last_played_cards.length?`${last?.name||'上家'} 出牌`:(myTurn()?'由你先出牌':'等待出牌');
+        $('last-play-info').textContent=state.last_played_cards.length?`${last?.name||'上家'} · ${describe(rules._get_play_info(state.last_played_cards))} · ${state.last_played_cards.length} 张`:(myTurn()?'由你先出牌':'等待出牌');
         renderCards($('last-played-cards'),state.last_played_cards);
         $('table-empty').hidden=!!state.last_played_cards.length;
         const opponents=$('opponents-area'), opponentsScroll = opponents.scrollLeft;opponents.replaceChildren();

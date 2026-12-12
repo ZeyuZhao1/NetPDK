@@ -258,3 +258,73 @@ test('action payloads, preset prototype names and operation IDs reject bad input
   const withoutData = await h.request(`/api/rooms/${host.room}`, {method: 'POST', token: host.token, body: {event: 'add_bot', request_id: crypto.randomUUID()}});
   assert.equal(withoutData.status, 200, 'omitted action data still defaults to an empty object');
 });
+
+test('unchanged polling checks membership and advances a due bot exactly once',async t=>{
+  const h=await harness(t);
+  const host=await h.create();
+  await h.join(host,'A');await h.action(host,'add_bot');
+  const start=await h.action(host,'start_game');
+  const move=await h.action(host,'play_cards',{cards:[start.state.my_hand[0]]});
+  const rev=move.state.revision, path=`/api/rooms/${host.room}?since=${rev}`;
+  assert.notEqual(move.state.current_turn_sid,host.sid);
+  assert.equal((await h.request(path,{token:'wrong'})).status,401);
+  const db=h.db.sqlite;
+  const room=JSON.parse(db.prepare('SELECT state FROM rooms').get().state);
+  room.bot_after=0;
+  db.prepare('UPDATE rooms SET state=?').run(JSON.stringify(room));
+  const responses=await Promise.all([1,2].map(()=>h.request(path,{token:host.token})));
+  assert.ok(responses.every(r=>r.state.revision===rev+1 && r.state.current_turn_sid===host.sid));
+  const {default:worker}=await import('../cloud/worker.js');
+  const poll=await worker.fetch(new Request('https://cards.example/api/rooms/'+host.room+'?since='+(rev+1),
+    {headers:{Authorization:'Bearer '+host.token}}),{DB:h.db});
+  assert.equal(poll.status,204);
+  assert.equal(await poll.text(),'');
+});
+
+test('an old operation cannot land on a later turn and a committed retry is harmless',async t=>{
+  const h=await harness(t);
+  const a=await h.create(), b=await h.create(a.room);
+  await h.join(a,'A');await h.join(b,'B');
+  const {state}=await h.action(a,'start_game');
+  const body={event:'play_cards',data:{cards:[state.my_hand[0]]},request_id:'first',expected_revision:state.revision};
+  const send=()=>h.request('/api/rooms/'+a.room,{method:'POST',token:a.token,body});
+  assert.equal((await send()).status,200);
+  const passed=await h.action(b,'pass_turn');
+  assert.equal((await send()).state.revision,passed.state.revision);
+  body.request_id='second';body.data.cards=[state.my_hand[1]];
+  assert.equal((await send()).status,412);
+  assert.equal((await h.poll(a)).state.revision,passed.state.revision);
+});
+
+test('packaged Worker plays a complete hinted game against a bot and resets for rematch',async t=>{
+  const {default:worker}=await import('../dist/server/index.js');
+  const h=await harness(t);
+  const entry=await h.request('/api/rooms',{method:'POST',body:{name:'Host'}},worker);
+  const path='/api/rooms/'+entry.room;
+  const post=(event,data={})=>h.request(path,{method:'POST',token:entry.token,
+    body:{event,data,request_id:crypto.randomUUID()}},worker);
+  const poll=()=>h.request(path,{token:entry.token},worker);
+  const db=h.db.sqlite;
+  await post('add_bot');
+  let {state}=await post('start_game');
+  for(let n=0;n<110 && state.game_started;n++){
+    if(state.current_turn_sid===state.my_sid) {
+      const {hint}=await post('request_hint');
+      const result=await post(hint.cards.length?'play_cards':'pass_turn',{cards:hint.cards});
+      assert.equal(result.status,200,result.message);
+      state=result.state;
+    } else {
+      db.exec("UPDATE rooms SET state=json_set(state,'$.bot_after',0)");
+      state=(await poll()).state;
+    }
+  }
+  assert.ok(state.winner_name);
+  const restart=await post('start_game');
+  assert.equal(restart.state.winner_name,null);
+  assert.equal(restart.state.my_hand.length,27);
+  assert.deepEqual(restart.state.last_played_cards,[]);
+  for(const route of ['/static/js/main.js','/static/js/rules.js','/static/js/cloud-transport.js']){
+    const response=await worker.fetch(new Request('https://cards.example'+route),{});
+    assert.match(response.headers.get('content-type'),/javascript/);
+  }
+});

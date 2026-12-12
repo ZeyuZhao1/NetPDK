@@ -201,3 +201,46 @@ test('suggestions work for humans and cannot depend on hidden opponent cards', (
   game.deck=new Proxy([], {get(){throw new Error('bot inspected shuffled deck');}});
   assert.deepEqual(botMove(game,'0'),expected);
 });
+
+test('a second rocket cannot beat a rocket even with several decks',()=>{
+  const game=following(['小王','大王','♠3'],['小王','大王']);
+  game.update_room_settings({num_decks:2});
+  assert.equal(game.play_turn('0',['小王','大王'])[0],null);
+  assert.deepEqual(botMove(game,'0'),['pass']);
+});
+
+test('only committed plays count, across tricks, reloads and rematches',()=>{
+  const game=setup([cards(['3',2],['6']),cards(['4'],['7'])]);
+  const legacy=game.toJSON();
+  delete legacy.played;
+  assert.deepEqual(new Game(legacy).played,Array(15).fill(0));
+  assert.equal(game.play_turn('0',['♠3','♠3'])[0],null);
+  assert.equal(game.play_turn('0',cards(['3',2]))[0],'OK');
+  game.pass_turn('1');
+  const restored=new Game(game.toJSON());
+  assert.deepEqual(restored.played,[2,...Array(14).fill(0)]);
+  assert.equal(restored.play_turn('0',['♠6'])[0],'WIN');
+  assert.equal(restored.played[3],1);
+  restored.start_game();
+  assert.deepEqual(restored.played,Array(15).fill(0));
+  assert.equal('deck' in restored.toJSON(),false);
+});
+
+test('take an unbeatable lead before shedding the final low single',()=>{
+  const game=setup([['♠3','大王'],cards(['5'],['7'],['A']),cards(['6'],['8'],['K'])]);
+  assert.deepEqual(botMove(game,'0'),['大王']);
+});
+
+test('public counting in a complete duel can prove a deliberate pass',()=>{
+  const game=following(cards(['3'],['4',2],['6'],['9']),['♥6'],4);
+  // The unseen ranks are 3, 3, 4, 8. Saving 9 to take 8 keeps the
+  // opponent from forcing out the remaining low cards.
+  game.played=[1,1,4,3,4,3,3,4,4,4,4,4,4,1,1];
+  game.players['1'].hand=new Proxy([], {get(_,key){
+    if(key==='length') return 4;
+    throw Error('read a private card');
+  }});
+  assert.deepEqual(botMove(game,'0'),['pass']);
+  game.played.fill(0);
+  assert.deepEqual(botMove(game,'0'),['♠9']);
+});

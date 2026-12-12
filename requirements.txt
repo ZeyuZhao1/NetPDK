@@ -4,3 +4,4 @@ python-engineio==4.3.4
 python-socketio==5.7.2
 Werkzeug==2.2.2
 simple-websocket==0.10.0
+segno==1.6.6

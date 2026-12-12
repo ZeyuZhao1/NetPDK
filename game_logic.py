@@ -39,6 +39,7 @@ class PlayInfo:
 class Game:
     def __init__(self):
         self.players = {}
+        self.played = [0] * 15
         self.player_order = []
         self.game_started = False
         self.current_turn_sid = None
@@ -56,7 +57,7 @@ class Game:
         self.room_settings.update(settings or {})
 
     def add_player(self, sid, name, is_bot=False):
-        if not self.game_started and sid not in self.players:
+        if not self.game_started and sid not in self.players and len(self.players) < 12:
             self.players[sid] = {'name': name, 'hand': [], 'is_bot': is_bot}
             self.player_order.append(sid)
             return True
@@ -64,6 +65,10 @@ class Game:
 
     def remove_player(self, sid):
         if sid in self.players:
+            if self.game_started:
+                self.game_started = False
+                self.current_turn_sid = self.last_player_sid = None
+                self.last_played_cards = []
             del self.players[sid]
         if sid in self.player_order:
             self.player_order.remove(sid)
@@ -86,6 +91,7 @@ class Game:
             hand = self.deck[i * cards_per_player: (i + 1) * cards_per_player]
             self.players[sid]['hand'] = self._sort_hand(hand)
 
+        self.played = [0] * 15
         self.game_started = True
         self.current_turn_sid = self.player_order[0]
         self.last_player_sid = self.current_turn_sid
@@ -161,10 +167,10 @@ class Game:
             return True, "OK"
         last_play = self._get_play_info(self.last_played_cards)
 
-        if current_play.hand_type == HandType.ROCKET:
-            return True, "OK"
         if last_play.hand_type == HandType.ROCKET:
             return False, "王炸是最大的！"
+        if current_play.hand_type == HandType.ROCKET:
+            return True, "OK"
         if current_play.hand_type == HandType.BOMB and last_play.hand_type != HandType.BOMB:
             return True, "OK"
 
@@ -182,6 +188,8 @@ class Game:
         if not self.game_started or sid != self.current_turn_sid:
             return None, "还没轮到你。"
         player_hand = self.players[sid]['hand']
+        if not isinstance(cards, list) or not cards or len(cards) > len(player_hand) or not all(isinstance(c, str) for c in cards):
+            return None, "无效的出牌数据。"
         if Counter(cards) - Counter(player_hand):
             return None, "试图打出不存在的牌。"
         is_valid, reason = self._validate_play(cards)
@@ -189,6 +197,7 @@ class Game:
             return None, reason
         for card in cards:
             player_hand.remove(card)
+            self.played[self._get_card_value(card) - 3] += 1
         self.last_played_cards = self._sort_hand(cards)
         self.last_player_sid = sid
         if not player_hand:
@@ -208,22 +217,24 @@ class Game:
         return True, None
 
     def _next_turn(self):
-        while True:
+        for _ in self.player_order:
             current_index = self.player_order.index(self.current_turn_sid)
             next_index = (current_index + 1) % len(self.player_order)
             self.current_turn_sid = self.player_order[next_index]
             if len(self.players.get(self.current_turn_sid, {}).get('hand', [])) > 0:
-                break
+                return
+        self.game_started = False
 
     def get_game_state(self, for_sid):
         return {
             'game_started': self.game_started,
-            'my_hand': self.players.get(for_sid, {}).get('hand', []),
+            'my_hand': list(self.players.get(for_sid, {}).get('hand', [])),
+            'played': self.played.copy(),
             'my_sid': for_sid,
             'players': [{'name': p['name'], 'sid': s, 'card_count': len(p['hand']), 'is_bot': p['is_bot']} for s, p in self.players.items()],
-            'player_order': self.player_order,
+            'player_order': self.player_order.copy(),
             'current_turn_sid': self.current_turn_sid,
-            'last_played_cards': self.last_played_cards,
+            'last_played_cards': self.last_played_cards.copy(),
             'last_player_sid': self.last_player_sid,
-            'room_settings': self.room_settings,
+            'room_settings': self.room_settings.copy(),
         }

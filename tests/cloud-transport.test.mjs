@@ -112,3 +112,29 @@ test('a lost leave response still exits cleanly when retry finds the revoked cre
     assert.equal(calls,2);assert.equal(h.storage.size,0);assert.equal(h.location.href,'https://cards.test/');
     assert.equal(h.of('session_expired').length,0);assert.equal(h.of('error').length,0);
 });
+
+test('unchanged poll reconnects with no repaint and uses the last revision',async()=>{
+    let count=0;
+    const h=harness(async path=>{
+        if(!count++)return reply({state:state(5)});
+        assert.match(path,/\?since=5$/);
+        return {status:204,ok:true};
+    },{restore:true});
+    await h.timer(0);await h.windowEvent('offline');await h.windowEvent('online');
+    assert.equal(h.of('game_update').length,1);
+    assert.equal(h.of('connection_status').at(-1).connected,true);
+});
+
+test('a play queued behind a poll keeps the revision seen at click time',async()=>{
+    let resolve,action;
+    const h=harness(async(path,options)=>{
+        if(options.body){action=JSON.parse(options.body);return reply({message:'stale'},412);}
+        return new Promise(done=>{resolve=done;});
+    },{restore:true});
+    await h.timer(0);resolve(reply({state:state(2)}));await flush();
+    const poll=h.timer(1000);await h.socket.emit('play_cards',{cards:['♠3']});
+    assert.equal(h.of('action_pending').at(-1).pending,true);
+    resolve(reply({state:state(4)}));await poll;await flush();
+    assert.equal(action.expected_revision,2);
+    assert.equal(h.of('action_pending').at(-1).pending,false);
+});

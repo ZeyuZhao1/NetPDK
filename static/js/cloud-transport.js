@@ -10,12 +10,17 @@
         let token = room ? readToken(room) : null;
         let revision = null, timer = null, busy = false, stopped = false, failures = 0;
         let performingAction = false, pendingAction = null, lastWinner = null, readyRoom = null;
-        const status = (message, connected = false) => fire('connection_status', {message, connected});
+        let offline = true;
+        const status = (message, connected = false) => {
+            offline = !connected;
+            fire('connection_status', {message, connected});
+        };
         const roomReady = () => {
             if (readyRoom !== room) { readyRoom = room; fire('room_ready', {room}); }
         };
         const expire = () => {
             try { sessionStorage.removeItem(key(room)); } catch { /* Storage is optional. */ }
+            if (pendingAction) fire('action_pending',{pending:false});
             token = null; revision = null; lastWinner = null; readyRoom = null; pendingAction = null;
             status('会话已失效，请重新加入。');
             fire('session_expired', {message:'房间或会话已失效，请重新加入。'});
@@ -29,6 +34,7 @@
                     headers:{'Content-Type':'application/json', ...(auth && token ? {Authorization:`Bearer ${token}`} : {})},
                     ...(data === undefined ? {} : {body:JSON.stringify(data)})
                 });
+                if (method==='GET' && response.status===204) return {};
                 let result;
                 try { result = await response.json(); }
                 catch { result = {}; }
@@ -59,7 +65,12 @@
         const poll = async () => {
             if (busy || stopped || !token) { schedule(); return; }
             busy = true;
-            try { update((await request(`/api/rooms/${encodeURIComponent(room)}`)).state); }
+            try {
+                const suffix = revision === null ? '' : `?since=${revision}`;
+                const result = await request(`/api/rooms/${encodeURIComponent(room)}${suffix}`);
+                if (result.state) update(result.state);
+                else if (failures || offline) { failures = 0; status('云端已连接',true); }
+            }
             catch (error) {
                 failures++; status('连接中断，正在重试…');
                 if (error.status === 401 || error.status === 404) expire();
@@ -70,10 +81,11 @@
             }
         };
         const retryable = error => error.name === 'AbortError' || error instanceof TypeError || [409,502,503,504].includes(error.status);
-        const actionRequest = async (event, data) => {
+        const actionRequest = async (event, data, expected) => {
             // Every retry keeps the same operation ID: a lost response must not
             // cause an already committed play, pass, or bot addition to run twice.
             const body = {event, data, request_id:crypto.randomUUID()};
+            if (expected !== null) body.expected_revision = expected;
             for (let attempt = 0; ; attempt++) {
                 try { return await request(`/api/rooms/${encodeURIComponent(room)}`, 'POST', body); }
                 catch (error) {
@@ -90,9 +102,12 @@
             const fresh = new URL(location.href); fresh.searchParams.delete('room');
             location.assign(fresh.href);
         };
-        const emit = async (event, data = {}) => {
+        const emit = async (event, data = {}, expected = revision) => {
             if (busy) {
-                if (!performingAction && !pendingAction) pendingAction = [event, data];
+                if (!performingAction && !pendingAction) {
+                    pendingAction = [event, data, expected];
+                    fire('action_pending', {pending:true});
+                }
                 return;
             }
             busy = performingAction = true;
@@ -115,7 +130,7 @@
                     }
                 }
                 if (!token) throw new Error('请先加入房间。');
-                const result = await actionRequest(event, data);
+                const result = await actionRequest(event, data, expected);
                 if (event === 'leave_room') { leave(); return; }
                 update(result.state);
                 if (result.hint) fire('hint', result.hint);

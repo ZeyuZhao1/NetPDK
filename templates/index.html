@@ -37,7 +37,7 @@
                         <label class="field" for="rule-preset"><span>玩法模式</span><select id="rule-preset"><option value="full">全规则 · 推荐</option><option value="classic">经典跑得快</option><option value="strict">严谨竞赛</option></select></label>
                     </div>
                     <button id="apply-settings-btn" class="secondary-btn apply-settings">应用设置</button>
-                    <div class="bot-setting"><div><h3>机器人牌友</h3><p class="helper">人数不够？让策略机器人补位。</p></div><button id="add-bot-btn" class="secondary-btn">＋ 添加</button></div>
+                    <div class="bot-setting"><div><h3>机器人牌友</h3><p class="helper">人数不够？添加会记牌、能推演残局的机器人。</p></div><button id="add-bot-btn" class="secondary-btn">＋ 添加</button></div>
                 </section>
             </div>
             <section class="panel seats-panel" aria-labelledby="seats-title">
@@ -50,7 +50,7 @@
                 <button id="copy-link-btn" class="secondary-btn" hidden>复制邀请链接</button><button id="leave-room-btn" class="text-button" hidden>离开房间</button><img id="room-qr" alt="加入房间二维码" hidden>
             </section>
             <div class="start-area"><button id="start-btn" class="button-gold">入座后即可开始</button><p id="start-note" class="helper">房主负责开始游戏，朋友可以随时加入大厅。</p></div>
-            <details class="rules-note"><summary>玩法说明</summary><p>先出完手牌的玩家获胜。跟牌需同牌型、同张数且点数更大；炸弹可以压普通牌。新一轮的首位玩家必须出牌。经典模式不带王且禁用四带二；全规则支持王炸；严谨模式不带王且禁用飞机带翼。</p></details>
+            <details class="rules-note"><summary>玩法说明</summary><p>先出完手牌的玩家获胜。跟牌需同牌型、同张数且点数更大；炸弹可以压普通牌，王炸不能被盖过。顺子至少 5 张，连对至少 3 对，飞机至少 2 组三张。以上连续牌型（含飞机带牌）不能含 2 或王。新一轮的首位玩家必须出牌。经典模式不带王且禁用四带二；全规则支持王炸；严谨模式不带王且禁用飞机带翼。</p></details>
         </section>
         <section id="game-view" aria-label="对局牌桌" style="display:none">
             <div id="opponents-area" aria-label="其他玩家"></div>
@@ -61,16 +61,17 @@
                 <div id="table-empty" aria-hidden="true">♠ ♥ ♦ ♣</div>
             </section>
             <section id="my-area" aria-label="我的手牌">
-                <div class="my-header"><div class="hand-title"><h2 id="my-name">我的手牌</h2><span id="hand-count"></span></div><div class="hand-tools"><button id="hint-btn" class="button-ghost compact" hidden>出牌提示</button><button id="sort-btn" class="button-ghost compact">整理手牌</button><span id="selected-count" aria-live="polite">已选 0 张</span></div></div>
+                <div class="my-header"><div class="hand-title"><h2 id="my-name">我的手牌</h2><span id="hand-count"></span></div><div class="hand-tools"><button id="hint-btn" class="button-ghost compact" hidden>出牌提示</button><button id="sort-btn" class="button-ghost compact">按组排列</button><span id="selected-count" aria-live="polite">已选 0 张</span></div></div>
                 <div id="my-hand" aria-label="点击手牌选择，再点击出牌"></div>
-                <div id="controls"><button id="clear-btn" class="button-ghost">清空</button><button id="play-btn" class="button-gold">出牌</button><button id="pass-btn" class="button-ghost">要不起</button></div>
-                <p id="action-note" class="action-note">点击手牌选择，再点击出牌</p>
+                <div id="selection-preview" aria-label="已选手牌，点击移除" hidden></div>
+                <div id="controls"><button id="clear-btn" class="button-ghost">清空</button><button aria-describedby="action-note" id="play-btn" class="button-gold">出牌</button><button id="pass-btn" class="button-ghost">过牌</button></div>
+                <p role="status" id="action-note" class="action-note">点击手牌选择，再点击出牌</p>
             </section>
         </section>
     </main>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <dialog id="result-dialog" class="result-dialog"><span class="result-suit" aria-hidden="true">♠</span><h2>好牌，下局见。</h2><p id="winner-message"></p><div class="entry-actions"><button id="result-close-btn" class="secondary-btn">返回大厅</button><button id="rematch-btn" class="button-gold">再来一局</button></div></dialog>
     <script src="https://cdn.socket.io/4.5.2/socket.io.min.js"></script>
-    <script src="/static/js/main.js"></script>
+    <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>
